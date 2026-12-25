@@ -2088,5 +2088,19 @@
   "admin.kieapi.status.pending": "Pending",
   "admin.kieapi.status.login_required": "Login required",
   "admin.kieapi.status.disconnected": "Disconnected",
-  "admin.kieapi.status.paused": "Paused"
+  "admin.kieapi.status.paused": "Paused",
+  "admin.kieapi.qrAlt": "WhatsApp QR code",
+  "admin.kieapi.defaultContact": "Contact",
+  "admin.kieapi.defaultGroup": "WhatsApp group",
+  "admin.kieapi.emptyMessage": "[WhatsApp message]",
+  "admin.kieapi.error.notConfigured": "KieAPI is not configured. Save the Team API key first.",
+  "admin.kieapi.error.loginMethod": "Login method must be QR code or phone pairing.",
+  "admin.kieapi.error.phoneRequired": "Enter a phone number for phone pairing.",
+  "admin.kieapi.error.accountNotFound": "WhatsApp account not found.",
+  "admin.kieapi.error.proxyProtocol": "Proxy protocol must be socks5 or http.",
+  "admin.kieapi.error.proxyHostPort": "Enter a proxy host and a port between 1 and 65535.",
+  "admin.kieapi.error.webhookSecret": "KieAPI webhook signing secret is not configured.",
+  "admin.kieapi.error.invalidSignature": "Invalid webhook signature.",
+  "admin.kieapi.error.invalidPayload": "Invalid webhook payload.",
+  "admin.kieapi.error.webhookFailed": "Webhook processing failed."
 }

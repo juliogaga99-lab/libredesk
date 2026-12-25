@@ -28,18 +28,18 @@ func handleKieAPIWebhook(r *fastglue.Request) error {
 	}
 	if cfg.WebhookSecret == "" {
 		app.lo.Error("kieapi webhook rejected: signing secret not configured")
-		return r.SendErrorEnvelope(fasthttp.StatusServiceUnavailable, "webhook secret not configured", nil, envelope.GeneralError)
+		return r.SendErrorEnvelope(fasthttp.StatusServiceUnavailable, app.i18n.T("admin.kieapi.error.webhookSecret"), nil, envelope.GeneralError)
 	}
 	signature := string(r.RequestCtx.Request.Header.Peek(kieapi.SignatureHeader))
 	if !kieapi.VerifySignature(body, signature, cfg.WebhookSecret) {
 		app.lo.Warn("kieapi webhook signature verification failed")
-		return r.SendErrorEnvelope(fasthttp.StatusUnauthorized, "invalid signature", nil, envelope.PermissionError)
+		return r.SendErrorEnvelope(fasthttp.StatusUnauthorized, app.i18n.T("admin.kieapi.error.invalidSignature"), nil, envelope.PermissionError)
 	}
 
 	eventID := string(r.RequestCtx.Request.Header.Peek(kieapi.EventIDHeader))
 	event, err := kieapi.ParseEvent(body)
 	if err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "invalid webhook payload", nil, envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.invalidPayload"), nil, envelope.InputError)
 	}
 	if eventID == "" {
 		eventID = event.ID
@@ -56,7 +56,7 @@ func handleKieAPIWebhook(r *fastglue.Request) error {
 
 	if err := processKieAPIEvent(context.Background(), app, event); err != nil {
 		app.lo.Error("error processing kieapi webhook", "event_id", eventID, "type", event.Type, "error", err)
-		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, "webhook processing failed", nil, envelope.GeneralError)
+		return r.SendErrorEnvelope(fasthttp.StatusInternalServerError, app.i18n.T("admin.kieapi.error.webhookFailed"), nil, envelope.GeneralError)
 	}
 	if err := app.kieapiStore.RememberEvent(eventID); err != nil {
 		app.lo.Error("error recording kieapi webhook event", "event_id", eventID, "error", err)
@@ -138,7 +138,7 @@ func ingestKieAPIDirectMessage(ctx context.Context, app *App, channelID string, 
 		app.lo.Warn("dropping kieapi message without a peer", "message_id", msg.ID)
 		return nil
 	}
-	name := "Contact"
+	name := app.i18n.T("admin.kieapi.defaultContact")
 	if msg.PeerName != nil && *msg.PeerName != "" {
 		name = *msg.PeerName
 	}
@@ -157,7 +157,7 @@ func ingestKieAPIDirectMessage(ctx context.Context, app *App, channelID string, 
 	if err != nil {
 		return err
 	}
-	return insertKieAPIConversationMessage(app, inboxID, contactID, msg.ID, textOrPlaceholder(msg.Text, atts), atts, outgoing, map[string]any{
+	return insertKieAPIConversationMessage(app, inboxID, contactID, msg.ID, textOrPlaceholder(app, msg.Text, atts), atts, outgoing, map[string]any{
 		"kieapi": map[string]any{"to": peer, "channel_id": channelID},
 	})
 }
@@ -176,7 +176,7 @@ func ingestKieAPIGroupMessage(ctx context.Context, app *App, channelID string, m
 		app.lo.Warn("dropping kieapi group message for unknown channel", "channel_id", channelID, "message_id", msg.ID)
 		return nil
 	}
-	groupName := "WhatsApp group"
+	groupName := app.i18n.T("admin.kieapi.defaultGroup")
 	contactID, err := upsertKieAPIContact(app, inboxID, channelID, msg.GroupID, groupName)
 	if err != nil {
 		return err
@@ -185,7 +185,7 @@ func ingestKieAPIGroupMessage(ctx context.Context, app *App, channelID string, m
 	if err != nil {
 		return err
 	}
-	content := textOrPlaceholder(msg.Text, atts)
+	content := textOrPlaceholder(app, msg.Text, atts)
 	if !outgoing {
 		sender := msg.Sender
 		if msg.SenderName != nil && *msg.SenderName != "" {
@@ -261,7 +261,7 @@ func insertKieAPIConversationMessage(app *App, inboxID, contactID int, sourceID,
 }
 
 func upsertKieAPIContact(app *App, inboxID int, channelID, identifier, name string) (int, error) {
-	first, last := splitContactName(name)
+	first, last := splitContactName(app, name)
 	id, err := app.user.UpsertContactByChannelIdentity(inbox.ChannelKieAPIWhatsApp, identifier, first, last, time.Now())
 	if err != nil {
 		return 0, err
@@ -329,20 +329,20 @@ func kieapiInboxID(app *App, channelID string) (int, error) {
 	return rec.ID, nil
 }
 
-func textOrPlaceholder(text *string, atts attachment.Attachments) string {
+func textOrPlaceholder(app *App, text *string, atts attachment.Attachments) string {
 	if text != nil && strings.TrimSpace(*text) != "" {
 		return *text
 	}
 	if len(atts) > 0 {
 		return ""
 	}
-	return "[whatsapp message]"
+	return app.i18n.T("admin.kieapi.emptyMessage")
 }
 
-func splitContactName(name string) (string, string) {
+func splitContactName(app *App, name string) (string, string) {
 	name = strings.TrimSpace(name)
 	if name == "" {
-		return "Contact", ""
+		return app.i18n.T("admin.kieapi.defaultContact"), ""
 	}
 	parts := strings.SplitN(name, " ", 2)
 	if len(parts) == 1 {

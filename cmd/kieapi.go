@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"fmt"
 	"strings"
 	"time"
 
@@ -158,7 +157,7 @@ func handleRegisterKieAPIWebhook(r *fastglue.Request) error {
 		return sendErrorEnvelope(r, err)
 	}
 	if !cfg.Ready() {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "KieAPI is not configured", nil, envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.notConfigured"), nil, envelope.InputError)
 	}
 	callback := kieapiWebhookURL(app)
 	ctx, cancel := context.WithTimeout(r.RequestCtx, 30*time.Second)
@@ -222,20 +221,20 @@ func handleCreateKieAPIAccount(r *fastglue.Request) error {
 		login = kieapi.LoginQR
 	}
 	if login != kieapi.LoginQR && login != kieapi.LoginPhone {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "login must be qr or phone", nil, envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.loginMethod"), nil, envelope.InputError)
 	}
 	if login == kieapi.LoginPhone && strings.TrimSpace(req.PhoneNumber) == "" {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "phone_number is required for phone pairing", nil, envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.phoneRequired"), nil, envelope.InputError)
 	}
-	if err := validateKieAPIProxy(req.Proxy.Protocol, req.Proxy.Host, req.Proxy.Port); err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, err.Error(), nil, envelope.InputError)
+	if err := validateKieAPIProxy(app, req.Proxy.Protocol, req.Proxy.Host, req.Proxy.Port); err != nil {
+		return sendErrorEnvelope(r, err)
 	}
 	cfg, err := app.KieAPIConfig()
 	if err != nil {
 		return sendErrorEnvelope(r, err)
 	}
 	if !cfg.Ready() {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "KieAPI is not configured", nil, envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.notConfigured"), nil, envelope.InputError)
 	}
 
 	create := kieapi.CreateChannelRequest{
@@ -302,7 +301,7 @@ func handleReloginKieAPIAccount(r *fastglue.Request) error {
 	login := strings.ToLower(strings.TrimSpace(req.Login))
 	acc, err := app.kieapiStore.GetByChannelID(channelID)
 	if err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "account not found", nil, envelope.NotFoundError)
+		return r.SendErrorEnvelope(fasthttp.StatusNotFound, app.i18n.T("admin.kieapi.error.accountNotFound"), nil, envelope.NotFoundError)
 	}
 	if login == "" {
 		login = acc.LoginMethod
@@ -311,7 +310,7 @@ func handleReloginKieAPIAccount(r *fastglue.Request) error {
 		login = kieapi.LoginQR
 	}
 	if login != kieapi.LoginQR && login != kieapi.LoginPhone {
-		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "login must be qr or phone", nil, envelope.InputError)
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.loginMethod"), nil, envelope.InputError)
 	}
 	cfg, err := app.KieAPIConfig()
 	if err != nil {
@@ -324,7 +323,7 @@ func handleReloginKieAPIAccount(r *fastglue.Request) error {
 			phone = acc.PhoneNumber
 		}
 		if phone == "" {
-			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, "phone_number is required for phone pairing", nil, envelope.InputError)
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.phoneRequired"), nil, envelope.InputError)
 		}
 		relogin.Fields = map[string]string{"phone_number": phone}
 	}
@@ -349,7 +348,7 @@ func handleDeleteKieAPIAccount(r *fastglue.Request) error {
 	channelID := r.RequestCtx.UserValue("channel_id").(string)
 	acc, err := app.kieapiStore.GetByChannelID(channelID)
 	if err != nil {
-		return r.SendErrorEnvelope(fasthttp.StatusNotFound, "account not found", nil, envelope.NotFoundError)
+		return r.SendErrorEnvelope(fasthttp.StatusNotFound, app.i18n.T("admin.kieapi.error.accountNotFound"), nil, envelope.NotFoundError)
 	}
 	cfg, err := app.KieAPIConfig()
 	if err != nil {
@@ -390,7 +389,7 @@ func syncKieAPIAccounts(app *App) ([]kieapi.Account, error) {
 		return nil, err
 	}
 	if !cfg.Ready() {
-		return nil, envelope.NewError(envelope.InputError, "KieAPI is not configured", nil)
+		return nil, envelope.NewError(envelope.InputError, app.i18n.T("admin.kieapi.error.notConfigured"), nil)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
 	defer cancel()
@@ -430,7 +429,7 @@ func syncKieAPIAccounts(app *App) ([]kieapi.Account, error) {
 func refreshKieAPIAccount(app *App, channelID string) (kieapi.Account, error) {
 	acc, err := app.kieapiStore.GetByChannelID(channelID)
 	if err != nil {
-		return kieapi.Account{}, envelope.NewError(envelope.NotFoundError, "account not found", nil)
+		return kieapi.Account{}, envelope.NewError(envelope.NotFoundError, app.i18n.T("admin.kieapi.error.accountNotFound"), nil)
 	}
 	cfg, err := app.KieAPIConfig()
 	if err != nil {
@@ -508,13 +507,13 @@ func ensureKieAPIInbox(app *App, acc kieapi.Account, ch kieapi.Channel) (kieapi.
 	return acc, nil
 }
 
-func validateKieAPIProxy(protocol, host string, port int) error {
+func validateKieAPIProxy(app *App, protocol, host string, port int) error {
 	protocol = strings.ToLower(strings.TrimSpace(protocol))
 	if protocol != "socks5" && protocol != "http" {
-		return fmt.Errorf("proxy protocol must be socks5 or http")
+		return envelope.NewError(envelope.InputError, app.i18n.T("admin.kieapi.error.proxyProtocol"), nil)
 	}
 	if strings.TrimSpace(host) == "" || port <= 0 || port > 65535 {
-		return fmt.Errorf("proxy host and port are required")
+		return envelope.NewError(envelope.InputError, app.i18n.T("admin.kieapi.error.proxyHostPort"), nil)
 	}
 	return nil
 }

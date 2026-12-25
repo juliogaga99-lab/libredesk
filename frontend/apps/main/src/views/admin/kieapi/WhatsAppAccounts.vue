@@ -190,7 +190,7 @@
             <img
               v-if="qrImage"
               :src="qrImage"
-              alt="WhatsApp QR"
+              :alt="$t('admin.kieapi.qrAlt')"
               class="mx-auto h-56 w-56 rounded-md border bg-white p-2"
             />
             <p v-if="pairingAccount.login?.code" class="font-mono text-3xl tracking-widest">
