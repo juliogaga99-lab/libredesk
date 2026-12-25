@@ -55,6 +55,8 @@ func New(opts Opts) (*Manager, error) {
 	encryptedFields := map[string]bool{
 		"notification.email.password":         true,
 		"notification.push.vapid_private_key": true,
+		"kieapi.api_key":                      true,
+		"kieapi.webhook_secret":               true,
 	}
 
 	return &Manager{

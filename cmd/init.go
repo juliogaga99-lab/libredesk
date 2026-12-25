@@ -32,10 +32,12 @@ import (
 	"github.com/abhinavxd/libredesk/internal/importer"
 	"github.com/abhinavxd/libredesk/internal/inbox"
 	"github.com/abhinavxd/libredesk/internal/inbox/channel/email"
+	kieapiwhatsapp "github.com/abhinavxd/libredesk/internal/inbox/channel/kieapiwhatsapp"
 	"github.com/abhinavxd/libredesk/internal/inbox/channel/livechat"
 	"github.com/abhinavxd/libredesk/internal/inbox/channel/livechat/proactive"
 	whatsappChannel "github.com/abhinavxd/libredesk/internal/inbox/channel/whatsapp"
 	imodels "github.com/abhinavxd/libredesk/internal/inbox/models"
+	"github.com/abhinavxd/libredesk/internal/kieapi"
 	"github.com/abhinavxd/libredesk/internal/macro"
 	"github.com/abhinavxd/libredesk/internal/media"
 	fs "github.com/abhinavxd/libredesk/internal/media/stores/localfs"
@@ -818,8 +820,41 @@ func initWhatsAppInbox(inboxRecord imodels.Inbox, msgStore inbox.MessageStore, u
 	return inb, nil
 }
 
+func initKieAPIWhatsAppInbox(inboxRecord imodels.Inbox, usrStore inbox.UserStore, client *kieapi.Client, provider kieapiwhatsapp.ConfigProvider, sourceUpdater kieapiwhatsapp.SourceIDUpdater) (inbox.Inbox, error) {
+	var lo *logf.Logger
+	if ko == nil || ko.String("app.log_level") == "" {
+		fallback := logf.New(logf.Opts{Level: logf.InfoLevel})
+		lo = &fallback
+	} else {
+		lo = initLogger("kieapi_whatsapp_inbox")
+	}
+	var config kieapiwhatsapp.Config
+	if err := json.Unmarshal(inboxRecord.Config, &config); err != nil {
+		return nil, fmt.Errorf("unmarshalling kieapi whatsapp config for inbox %q: %w", inboxRecord.Name, err)
+	}
+	inb, err := kieapiwhatsapp.New(kieapiwhatsapp.Opts{
+		ID:            inboxRecord.ID,
+		Name:          inboxRecord.Name,
+		Config:        config,
+		Client:        client,
+		Provider:      provider,
+		Users:         usrStore,
+		SourceUpdater: sourceUpdater,
+		Lo:            lo,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("initializing `%s` inbox: `%s` error: %w", inboxRecord.Channel, inboxRecord.Name, err)
+	}
+	lo.Info("inbox initialized", "inbox_id", inboxRecord.ID, "channel", inboxRecord.Channel)
+	return inb, nil
+}
+
 // makeInboxInitializer creates an inbox initializer function.
 func makeInboxInitializer(mgr *inbox.Manager, signAvatarURL func(*null.String), waClient *whatsappapi.Client, sourceUpdater whatsappChannel.SourceIDUpdater, authStatusHook email.AuthStatusCallback) func(imodels.Inbox, inbox.MessageStore, inbox.UserStore) (inbox.Inbox, error) {
+	return makeInboxInitializerWithKieAPI(mgr, signAvatarURL, waClient, sourceUpdater, authStatusHook, nil, nil)
+}
+
+func makeInboxInitializerWithKieAPI(mgr *inbox.Manager, signAvatarURL func(*null.String), waClient *whatsappapi.Client, sourceUpdater whatsappChannel.SourceIDUpdater, authStatusHook email.AuthStatusCallback, kieClient *kieapi.Client, kieProvider kieapiwhatsapp.ConfigProvider) func(imodels.Inbox, inbox.MessageStore, inbox.UserStore) (inbox.Inbox, error) {
 	return func(inboxR imodels.Inbox, msgStore inbox.MessageStore, usrStore inbox.UserStore) (inbox.Inbox, error) {
 		switch inboxR.Channel {
 		case inbox.ChannelEmail:
@@ -828,6 +863,8 @@ func makeInboxInitializer(mgr *inbox.Manager, signAvatarURL func(*null.String), 
 			return initLiveChatInbox(inboxR, msgStore, usrStore, signAvatarURL)
 		case inbox.ChannelWhatsApp:
 			return initWhatsAppInbox(inboxR, msgStore, usrStore, waClient, sourceUpdater)
+		case inbox.ChannelKieAPIWhatsApp:
+			return initKieAPIWhatsAppInbox(inboxR, usrStore, kieClient, kieProvider, sourceUpdater)
 		default:
 			return nil, fmt.Errorf("unknown inbox channel: %s", inboxR.Channel)
 		}
@@ -841,15 +878,25 @@ func reloadInbox(app *App, id int) error {
 	if err := ensureWhatsAppIngester(app); err != nil {
 		app.lo.Error("error starting whatsapp ingester after an inbox change", "id", id, "error", err)
 	}
-	return app.inbox.ReloadInbox(app.ctx, id, makeInboxInitializer(app.inbox, app.conversation.SignAvatarURL, app.whatsappClient, app.conversation, makeInboxAuthStatusHook(app)))
+	ctx := app.ctx
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	signAvatar := func(*null.String) {}
+	var sourceUpdater whatsappChannel.SourceIDUpdater
+	if app.conversation != nil {
+		signAvatar = app.conversation.SignAvatarURL
+		sourceUpdater = app.conversation
+	}
+	return app.inbox.ReloadInbox(ctx, id, makeInboxInitializerWithKieAPI(app.inbox, signAvatar, app.whatsappClient, sourceUpdater, makeInboxAuthStatusHook(app), app.kieapiClient, app))
 }
 
 // startInboxes registers the active inboxes and starts receiver for each.
-func startInboxes(ctx context.Context, mgr *inbox.Manager, msgStore inbox.MessageStore, usrStore inbox.UserStore, signAvatarURL func(*null.String), waClient *whatsappapi.Client, sourceUpdater whatsappChannel.SourceIDUpdater, authStatusHook email.AuthStatusCallback) {
+func startInboxes(ctx context.Context, mgr *inbox.Manager, msgStore inbox.MessageStore, usrStore inbox.UserStore, signAvatarURL func(*null.String), waClient *whatsappapi.Client, sourceUpdater whatsappChannel.SourceIDUpdater, authStatusHook email.AuthStatusCallback, kieClient *kieapi.Client, kieProvider kieapiwhatsapp.ConfigProvider) {
 	mgr.SetMessageStore(msgStore)
 	mgr.SetUserStore(usrStore)
 
-	if err := mgr.InitInboxes(makeInboxInitializer(mgr, signAvatarURL, waClient, sourceUpdater, authStatusHook)); err != nil {
+	if err := mgr.InitInboxes(makeInboxInitializerWithKieAPI(mgr, signAvatarURL, waClient, sourceUpdater, authStatusHook, kieClient, kieProvider)); err != nil {
 		log.Fatalf("error initializing inboxes: %v", err)
 	}
 

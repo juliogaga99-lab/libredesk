@@ -1,6 +1,6 @@
 CREATE EXTENSION IF NOT EXISTS pg_trgm;
 
-DROP TYPE IF EXISTS "channels" CASCADE; CREATE TYPE "channels" AS ENUM ('email', 'livechat', 'whatsapp');
+DROP TYPE IF EXISTS "channels" CASCADE; CREATE TYPE "channels" AS ENUM ('email', 'livechat', 'whatsapp', 'kieapi_whatsapp');
 DROP TYPE IF EXISTS "message_type" CASCADE; CREATE TYPE "message_type" AS ENUM ('incoming','outgoing','activity');
 DROP TYPE IF EXISTS "message_sender_type" CASCADE; CREATE TYPE "message_sender_type" AS ENUM ('agent','contact');
 DROP TYPE IF EXISTS "message_status" CASCADE; CREATE TYPE "message_status" AS ENUM ('received','sent','failed','pending');
@@ -1166,8 +1166,40 @@ VALUES
     ('notification.email.email_address', '"admin@yourcompany.com"'::jsonb),
     ('notification.email.max_msg_retries', '3'::jsonb),
     ('notification.email.enabled', 'false'::jsonb),
-    ('notification.push.vapid_public_key', '""'::jsonb),
-    ('notification.push.vapid_private_key', '""'::jsonb);
+	('notification.push.vapid_public_key', '""'::jsonb),
+    ('notification.push.vapid_private_key', '""'::jsonb),
+	('kieapi.base_url', '"https://kieapi.com"'::jsonb),
+	('kieapi.api_key', '""'::jsonb),
+	('kieapi.webhook_secret', '""'::jsonb);
+
+DROP TABLE IF EXISTS kieapi_webhook_events CASCADE;
+CREATE TABLE kieapi_webhook_events (
+	event_id TEXT PRIMARY KEY,
+	received_at TIMESTAMPTZ DEFAULT NOW() NOT NULL
+);
+
+DROP TABLE IF EXISTS kieapi_whatsapp_accounts CASCADE;
+CREATE TABLE kieapi_whatsapp_accounts (
+	id SERIAL PRIMARY KEY,
+	created_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+	updated_at TIMESTAMPTZ DEFAULT NOW() NOT NULL,
+	channel_id TEXT NOT NULL UNIQUE,
+	inbox_id INT REFERENCES inboxes(id) ON DELETE SET NULL,
+	name TEXT NOT NULL DEFAULT '',
+	account_id TEXT NOT NULL DEFAULT '',
+	phone_number TEXT NOT NULL DEFAULT '',
+	status TEXT NOT NULL DEFAULT 'pending',
+	login_method TEXT NOT NULL DEFAULT '',
+	proxy_protocol TEXT NOT NULL DEFAULT '',
+	proxy_host TEXT NOT NULL DEFAULT '',
+	proxy_port INT NOT NULL DEFAULT 0,
+	proxy_username TEXT NOT NULL DEFAULT '',
+	login_error TEXT NOT NULL DEFAULT '',
+	CONSTRAINT constraint_kieapi_whatsapp_accounts_on_name CHECK (length(name) <= 140),
+	CONSTRAINT constraint_kieapi_whatsapp_accounts_on_channel_id CHECK (length(channel_id) <= 128)
+);
+CREATE UNIQUE INDEX index_unique_kieapi_whatsapp_accounts_on_inbox_id
+	ON kieapi_whatsapp_accounts (inbox_id) WHERE inbox_id IS NOT NULL;
 
 -- Default conversation priorities
 INSERT INTO conversation_priorities (name) VALUES

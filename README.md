@@ -28,6 +28,7 @@ Visit [libredesk.io](https://libredesk.io) for more info. Check out the [**live 
 - **Shared inbox:** Handle email, live chat, and WhatsApp conversations in one place.
 - **Live chat:** Add a real-time chat widget to your website.
 - **WhatsApp:** Connect a number through the Meta Cloud API.
+- **WhatsApp (KieAPI):** Manage many WhatsApp numbers from one admin page. See [docs/kieapi-whatsapp.md](docs/kieapi-whatsapp.md).
 - **Inbox organization:** Use teams, tags, custom statuses, custom attributes, snoozing, and search.
 
 ### Help center and AI

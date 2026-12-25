@@ -564,6 +564,16 @@ func validateInbox(app *App, inbox imodels.Inbox, isUpdate bool) error {
 	}
 
 	// Live credential check against Meta runs in the handler where request context is available.
+	if inbox.Channel == "kieapi_whatsapp" {
+		var cfg struct {
+			ChannelID string `json:"channel_id"`
+		}
+		if err := json.Unmarshal(inbox.Config, &cfg); err != nil || cfg.ChannelID == "" {
+			return envelope.NewError(envelope.InputError, app.i18n.Ts("globals.messages.required", "name", "`channel_id`"), nil)
+		}
+	}
+
+	// Live credential check against Meta runs in the handler where request context is available.
 	if inbox.Channel == whatsappChannel.ChannelWhatsApp {
 		var cfg whatsappChannel.Config
 		if err := json.Unmarshal(inbox.Config, &cfg); err != nil {

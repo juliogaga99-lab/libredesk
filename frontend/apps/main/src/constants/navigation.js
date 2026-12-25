@@ -109,6 +109,12 @@ export const adminNavItems = [
         icon: 'Inbox'
       },
       {
+        titleKey: 'admin.kieapi.title',
+        href: '/admin/whatsapp/accounts',
+        permission: 'inboxes:manage',
+        icon: 'WhatsApp'
+      },
+      {
         titleKey: 'admin.whatsappTemplates.title',
         href: '/admin/whatsapp/templates',
         permission: 'inboxes:manage',

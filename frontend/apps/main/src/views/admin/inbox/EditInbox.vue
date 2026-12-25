@@ -37,6 +37,12 @@
         :isLoading="isLoading"
         v-else-if="inbox.channel === 'whatsapp'"
       />
+      <div v-else-if="inbox.channel === 'kieapi_whatsapp'" class="box space-y-3 p-6">
+        <p class="text-sm text-muted-foreground">{{ $t('admin.kieapi.inboxManaged') }}</p>
+        <router-link class="link-style text-sm" :to="{ name: 'kieapi-whatsapp-accounts' }">
+          {{ $t('admin.kieapi.title') }}
+        </router-link>
+      </div>
     </div>
   </LoadingOverlay>
 </template>

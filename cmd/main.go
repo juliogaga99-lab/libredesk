@@ -44,6 +44,7 @@ import (
 	"github.com/abhinavxd/libredesk/internal/helpcenter"
 	"github.com/abhinavxd/libredesk/internal/importer"
 	"github.com/abhinavxd/libredesk/internal/inbox"
+	"github.com/abhinavxd/libredesk/internal/kieapi"
 	"github.com/abhinavxd/libredesk/internal/media"
 	"github.com/abhinavxd/libredesk/internal/oidc"
 	"github.com/abhinavxd/libredesk/internal/ratelimit"
@@ -147,6 +148,8 @@ type App struct {
 	importer           *importer.Importer
 	whatsappTemplate   *whatsappTemplate.Manager
 	whatsappClient     *whatsappapi.Client
+	kieapiClient       *kieapi.Client
+	kieapiStore        *kieapi.Store
 	whatsappIngester   atomic.Pointer[WhatsAppIngester]
 	whatsappIngesterMu sync.Mutex
 	// Inbox IDs whose provider credentials were recently rejected, keyed to the last error time.
@@ -296,6 +299,8 @@ func main() {
 	conversation.SetCustomAttributeStore(attributes)
 
 	waClient := initWhatsAppClient()
+	kieClient := kieapi.New(initLogger("kieapi_client"))
+	kieStore := kieapi.NewStore(db)
 	waTemplates := initWhatsAppTemplates(db, i18n, waClient, inbox)
 	conversation.SetWhatsAppTemplateStore(waTemplates)
 	conversation.SetArticleReferenceStore(helpCenter)
@@ -366,6 +371,8 @@ func main() {
 		userNotification: userNotification,
 		whatsappClient:   waClient,
 		whatsappTemplate: waTemplates,
+		kieapiClient:     kieClient,
+		kieapiStore:      kieStore,
 		notificationPref: notificationPreference,
 		pushNotification: pushNotification,
 		wsHub:            wsHub,
@@ -378,7 +385,7 @@ func main() {
 		app.lo.Error("error starting whatsapp ingester, inbound whatsapp messages will not be processed", "error", err)
 	}
 
-	startInboxes(ctx, inbox, conversation, user, conversation.SignAvatarURL, waClient, conversation, makeInboxAuthStatusHook(app))
+	startInboxes(ctx, inbox, conversation, user, conversation.SignAvatarURL, waClient, conversation, makeInboxAuthStatusHook(app), kieClient, app)
 
 	// The outgoing scanner needs the inboxes registered, else queued messages fail with "inbox not found".
 	go conversation.Run(ctx, messageIncomingQWorkers, messageOutgoingQWorkers, messageOutgoingScanInterval)

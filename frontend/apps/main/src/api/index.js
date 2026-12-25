@@ -464,6 +464,16 @@ const getWhatsAppOpenConversation = (contactId, inboxId) =>
   http.get(`/api/v1/whatsapp/contacts/${contactId}/open-conversation`, {
     params: { inbox_id: inboxId }
   })
+const getKieAPISettings = () => http.get('/api/v1/kieapi/settings')
+const updateKieAPISettings = (data) => http.put('/api/v1/kieapi/settings', data)
+const registerKieAPIWebhook = () => http.post('/api/v1/kieapi/webhook/register', {})
+const getKieAPIAccounts = () => http.get('/api/v1/kieapi/accounts')
+const createKieAPIAccount = (data) => http.post('/api/v1/kieapi/accounts', data)
+const syncKieAPIAccounts = () => http.post('/api/v1/kieapi/accounts/sync', {})
+const getKieAPIAccount = (channelId) => http.get(`/api/v1/kieapi/accounts/${channelId}`)
+const reloginKieAPIAccount = (channelId, data) =>
+  http.post(`/api/v1/kieapi/accounts/${channelId}/relogin`, data || {})
+const deleteKieAPIAccount = (channelId) => http.delete(`/api/v1/kieapi/accounts/${channelId}`)
 const saveDraft = (uuid, type, data) =>
   http.post(`/api/v1/conversations/${uuid}/draft`, { ...data, type }, {
     headers: {
@@ -794,6 +804,15 @@ export default {
   deleteWhatsAppTemplate,
   syncWhatsAppTemplates,
   getWhatsAppOpenConversation,
+  getKieAPISettings,
+  updateKieAPISettings,
+  registerKieAPIWebhook,
+  getKieAPIAccounts,
+  createKieAPIAccount,
+  syncKieAPIAccounts,
+  getKieAPIAccount,
+  reloginKieAPIAccount,
+  deleteKieAPIAccount,
   createTeam,
   updateTeam,
   getSettings,

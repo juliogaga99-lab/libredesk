@@ -29,9 +29,10 @@ import (
 )
 
 const (
-	ChannelEmail    = "email"
-	ChannelLiveChat = "livechat"
-	ChannelWhatsApp = "whatsapp"
+	ChannelEmail          = "email"
+	ChannelLiveChat       = "livechat"
+	ChannelWhatsApp       = "whatsapp"
+	ChannelKieAPIWhatsApp = "kieapi_whatsapp"
 )
 
 var (

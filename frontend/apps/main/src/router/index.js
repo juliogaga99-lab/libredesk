@@ -372,6 +372,12 @@ const routes = [
             ]
           },
           {
+            path: 'whatsapp/accounts',
+            name: 'kieapi-whatsapp-accounts',
+            component: () => import('@main/views/admin/kieapi/WhatsAppAccounts.vue'),
+            meta: { titleKey: 'admin.kieapi.title' }
+          },
+          {
             path: 'whatsapp/templates',
             meta: { titleKey: 'admin.whatsappTemplates.title' },
             children: [

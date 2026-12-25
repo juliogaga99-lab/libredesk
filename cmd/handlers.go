@@ -413,6 +413,17 @@ func initHandlers(g *fastglue.Fastglue, hub *ws.Hub) {
 	// WhatsApp.
 	g.GET("/webhooks/whatsapp/{inbox_id}", rateLimit(handleWhatsAppWebhookVerify, "public"))
 	g.POST("/webhooks/whatsapp/{inbox_id}", handleWhatsAppWebhookEvent)
+	g.POST("/webhooks/kieapi", handleKieAPIWebhook)
+
+	g.GET("/api/v1/kieapi/settings", perm(handleGetKieAPISettings, "inboxes:manage"))
+	g.PUT("/api/v1/kieapi/settings", perm(handleUpdateKieAPISettings, "inboxes:manage"))
+	g.POST("/api/v1/kieapi/webhook/register", perm(handleRegisterKieAPIWebhook, "inboxes:manage"))
+	g.GET("/api/v1/kieapi/accounts", perm(handleListKieAPIAccounts, "inboxes:manage"))
+	g.POST("/api/v1/kieapi/accounts", perm(handleCreateKieAPIAccount, "inboxes:manage"))
+	g.POST("/api/v1/kieapi/accounts/sync", perm(handleSyncKieAPIAccounts, "inboxes:manage"))
+	g.GET("/api/v1/kieapi/accounts/{channel_id}", perm(handleGetKieAPIAccount, "inboxes:manage"))
+	g.POST("/api/v1/kieapi/accounts/{channel_id}/relogin", perm(handleReloginKieAPIAccount, "inboxes:manage"))
+	g.DELETE("/api/v1/kieapi/accounts/{channel_id}", perm(handleDeleteKieAPIAccount, "inboxes:manage"))
 
 	g.GET("/api/v1/whatsapp/contacts/{contact_id}/open-conversation", perm(handleGetWhatsAppOpenConversation, "conversations:read"))
 

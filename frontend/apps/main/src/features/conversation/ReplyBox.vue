@@ -276,7 +276,11 @@ function buildWhatsAppReplyParts(content, files) {
 
 function validateWhatsAppFiles(files) {
   if (messageType.value === 'private_note') return files
-  if (conversationStore.current?.inbox_channel !== WHATSAPP_CHANNEL) return files
+  if (
+    conversationStore.current?.inbox_channel !== WHATSAPP_CHANNEL &&
+    conversationStore.current?.inbox_channel !== 'kieapi_whatsapp'
+  )
+    return files
   const valid = []
   for (const file of files) {
     const maxMB = WA_MAX_FILE_MB[waMediaType(file.type)]
@@ -609,7 +613,9 @@ const processSend = async (
     if (!isPrivate && sendFrom.value) meta.send_from = sendFrom.value
 
     const isWhatsAppReply =
-      !isPrivate && conversationStore.current.inbox_channel === WHATSAPP_CHANNEL
+      !isPrivate &&
+      (conversationStore.current.inbox_channel === WHATSAPP_CHANNEL ||
+        conversationStore.current.inbox_channel === 'kieapi_whatsapp')
     const parts =
       isWhatsAppReply && mediaFiles.value.length
         ? buildWhatsAppReplyParts(savedContent, mediaFiles.value)
