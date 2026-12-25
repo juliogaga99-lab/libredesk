@@ -63,16 +63,11 @@
           </a>
         </div>
         <div class="space-y-1">
-          <p class="text-sm font-medium text-foreground">{{ $t('globals.terms.whatsapp') }}</p>
-          <p class="ui-description">{{ $t('admin.inbox.help.whatsapp') }}</p>
-          <a
-            href="https://docs.libredesk.io/configuration/whatsapp"
-            target="_blank"
-            rel="noopener noreferrer"
-            class="link-style text-sm"
-          >
-            {{ $t('globals.terms.learnMore') }}
-          </a>
+          <p class="text-sm font-medium text-foreground">{{ $t('admin.kieapi.title') }}</p>
+          <p class="ui-description">{{ $t('admin.kieapi.help') }}</p>
+          <router-link class="link-style text-sm" :to="{ name: 'kieapi-whatsapp-accounts' }">
+            {{ $t('admin.kieapi.title') }}
+          </router-link>
         </div>
       </div>
     </template>

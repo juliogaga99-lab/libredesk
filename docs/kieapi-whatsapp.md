@@ -14,7 +14,7 @@ Existing Meta Cloud API WhatsApp inboxes are unchanged. KieAPI inboxes use the c
 docker exec -it libredesk_app ./libredesk --upgrade --yes --config /libredesk/config.toml
 ```
 
-4. Sign in as an administrator and open **Admin → WhatsApp Accounts (KieAPI)**.
+4. Sign in as an administrator and open **Admin → WhatsApp Accounts**. Connect numbers from this page. New Inbox only offers Email and Live chat.
 
 ## Configure KieAPI
 

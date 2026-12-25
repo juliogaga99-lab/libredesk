@@ -1,7 +1,7 @@
 <template>
   <AdminSplitLayout>
     <template #content>
-      <div class="box mb-5 space-y-4 p-4">
+      <div v-if="!settingsConfigured" class="box mb-5 space-y-4 p-4">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h2 class="text-base font-medium">{{ $t('admin.kieapi.settingsTitle') }}</h2>
@@ -124,6 +124,60 @@
         </div>
       </LoadingOverlay>
 
+      <div v-if="settingsConfigured" class="box mt-5 p-4">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <h2 class="text-base font-medium">{{ $t('admin.kieapi.settingsTitle') }}</h2>
+            <p class="text-sm text-muted-foreground">
+              {{ settingsOpen ? $t('admin.kieapi.settingsHelp') : $t('admin.kieapi.settingsConfigured') }}
+            </p>
+          </div>
+          <Button type="button" variant="outline" @click="settingsOpen = !settingsOpen">
+            {{ settingsOpen ? $t('admin.kieapi.hideSettings') : $t('admin.kieapi.editSettings') }}
+          </Button>
+        </div>
+        <div v-if="settingsOpen" class="mt-4 space-y-4">
+          <div class="grid gap-4 md:grid-cols-2">
+            <div class="space-y-2">
+              <Label>{{ $t('admin.kieapi.baseUrl') }}</Label>
+              <Input v-model="settings.base_url" placeholder="https://kieapi.com" />
+            </div>
+            <div class="space-y-2">
+              <Label>{{ $t('admin.kieapi.apiKey') }}</Label>
+              <Input
+                v-model="settings.api_key"
+                type="password"
+                autocomplete="new-password"
+                :placeholder="settings.api_key_set ? $t('admin.kieapi.secretSaved') : ''"
+              />
+            </div>
+            <div class="space-y-2">
+              <Label>{{ $t('admin.kieapi.webhookSecret') }}</Label>
+              <Input
+                v-model="settings.webhook_secret"
+                type="password"
+                autocomplete="new-password"
+                :placeholder="settings.webhook_secret_set ? $t('admin.kieapi.secretSaved') : ''"
+              />
+            </div>
+            <div class="space-y-2 md:col-span-2">
+              <Label>{{ $t('admin.kieapi.webhookUrl') }}</Label>
+              <div class="flex flex-col gap-2 sm:flex-row">
+                <Input :model-value="settings.webhook_url" readonly />
+                <Button type="button" variant="outline" :disabled="registering" @click="registerWebhook">
+                  {{ $t('admin.kieapi.registerWebhook') }}
+                </Button>
+              </div>
+            </div>
+          </div>
+          <div class="flex justify-end">
+            <Button type="button" variant="outline" :disabled="savingSettings" @click="saveSettings">
+              {{ $t('globals.messages.save') }}
+            </Button>
+          </div>
+        </div>
+      </div>
+
       <Dialog :open="connectOpen" @update:open="onConnectOpen">
         <DialogContent class="sm:max-w-lg">
           <DialogHeader>
@@ -231,7 +285,7 @@
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, reactive, ref } from 'vue'
+import { computed, onMounted, onUnmounted, reactive, ref } from 'vue'
 import { RouterLink, useRouter } from 'vue-router'
 import QRCode from 'qrcode'
 import { RefreshCw } from 'lucide-vue-next'
@@ -295,7 +349,10 @@ const accounts = ref([])
 const pairingAccount = ref(null)
 const pendingDelete = ref(null)
 const qrImage = ref('')
+const settingsOpen = ref(false)
 let pollTimer = null
+
+const settingsConfigured = computed(() => settings.api_key_set && settings.webhook_secret_set)
 
 const settings = reactive({
   base_url: 'https://kieapi.com',
@@ -359,6 +416,7 @@ const saveSettings = async () => {
       webhook_secret: settings.webhook_secret
     })
     Object.assign(settings, resp.data.data)
+    settingsOpen.value = false
     emitter.emit(EMITTER_EVENTS.SHOW_TOAST, { description: t('globals.messages.savedSuccessfully') })
   } catch (error) {
     toastError(error)

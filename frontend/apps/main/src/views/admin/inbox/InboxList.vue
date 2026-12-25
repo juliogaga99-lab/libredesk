@@ -109,7 +109,7 @@ const CHANNEL_LABEL_KEYS = {
   email: 'globals.terms.email',
   livechat: 'globals.terms.liveChat',
   whatsapp: 'globals.terms.whatsapp',
-  kieapi_whatsapp: 'admin.kieapi.title'
+  kieapi_whatsapp: 'globals.terms.whatsapp'
 }
 
 const columns = [
