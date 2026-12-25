@@ -68,6 +68,7 @@
               <tr>
                 <th class="px-4 py-3 font-medium">{{ $t('globals.terms.name') }}</th>
                 <th class="px-4 py-3 font-medium">{{ $t('admin.kieapi.phone') }}</th>
+                <th class="px-4 py-3 font-medium">{{ $t('admin.kieapi.loginMethod') }}</th>
                 <th class="px-4 py-3 font-medium">{{ $t('globals.terms.status') }}</th>
                 <th class="px-4 py-3 font-medium">{{ $t('admin.kieapi.proxy') }}</th>
                 <th class="px-4 py-3 font-medium">{{ $t('globals.terms.inbox') }}</th>
@@ -78,6 +79,7 @@
               <tr v-for="account in accounts" :key="account.channel_id" class="border-b last:border-0">
                 <td class="px-4 py-3">{{ account.name }}</td>
                 <td class="px-4 py-3 font-mono">{{ account.phone_number || '—' }}</td>
+                <td class="px-4 py-3">{{ loginMethodLabel(account) }}</td>
                 <td class="px-4 py-3">
                   <Badge :variant="statusVariant(account.status)">{{ statusLabel(account) }}</Badge>
                 </td>
@@ -199,12 +201,24 @@
                 <SelectContent>
                   <SelectItem value="qr">{{ $t('admin.kieapi.loginQr') }}</SelectItem>
                   <SelectItem value="phone">{{ $t('admin.kieapi.loginPhone') }}</SelectItem>
+                  <SelectItem value="protocol">{{ $t('admin.kieapi.loginProtocol') }}</SelectItem>
                 </SelectContent>
               </Select>
             </div>
             <div v-if="form.login === 'phone'" class="space-y-2">
               <Label>{{ $t('admin.kieapi.phone') }}</Label>
               <Input v-model="form.phone_number" placeholder="+12025550123" />
+            </div>
+            <div v-if="form.login === 'protocol'" class="space-y-2">
+              <Label>{{ $t('admin.kieapi.protocolSession') }}</Label>
+              <Textarea
+                v-model="form.session"
+                :rows="5"
+                class="font-mono text-xs"
+                :placeholder="$t('admin.kieapi.protocolSessionPlaceholder')"
+                autocomplete="off"
+              />
+              <p class="text-xs text-muted-foreground">{{ $t('admin.kieapi.protocolSessionHelp') }}</p>
             </div>
             <div class="grid gap-3 md:grid-cols-2">
               <div class="space-y-2">
@@ -241,16 +255,57 @@
           <div v-else class="space-y-4 text-center">
             <Badge :variant="statusVariant(pairingAccount.status)">{{ statusLabel(pairingAccount) }}</Badge>
             <p v-if="pairingAccount.login_error" class="text-sm text-destructive">{{ pairingAccount.login_error }}</p>
-            <img
-              v-if="qrImage"
-              :src="qrImage"
-              :alt="$t('admin.kieapi.qrAlt')"
-              class="mx-auto h-56 w-56 rounded-md border bg-white p-2"
-            />
-            <p v-if="pairingAccount.login?.code" class="font-mono text-3xl tracking-widest">
-              {{ pairingAccount.login.code }}
+            <p v-if="pairingAccount.login?.instructions" class="text-sm text-muted-foreground">
+              {{ pairingAccount.login.instructions }}
             </p>
-            <p class="text-sm text-muted-foreground">{{ $t('admin.kieapi.pairingHelp') }}</p>
+            <div v-if="loginInputFields.length" class="space-y-4 text-left">
+              <div v-for="field in loginInputFields" :key="field.id" class="space-y-2">
+                <Label :for="loginFieldId(field)">{{ loginFieldLabel(field) }}</Label>
+                <Select v-if="field.type === 'select'" v-model="loginInputs[field.id]">
+                  <SelectTrigger :id="loginFieldId(field)">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem v-for="option in field.options || []" :key="option" :value="option">
+                      {{ option }}
+                    </SelectItem>
+                  </SelectContent>
+                </Select>
+                <Textarea
+                  v-else-if="field.id === 'session'"
+                  :id="loginFieldId(field)"
+                  v-model="loginInputs[field.id]"
+                  :rows="5"
+                  class="font-mono text-xs"
+                  :placeholder="$t('admin.kieapi.protocolSessionPlaceholder')"
+                  autocomplete="off"
+                />
+                <Input
+                  v-else
+                  :id="loginFieldId(field)"
+                  v-model="loginInputs[field.id]"
+                  :type="field.type === 'password' ? 'password' : 'text'"
+                />
+                <p v-if="field.id === 'session'" class="text-xs text-muted-foreground">
+                  {{ $t('admin.kieapi.protocolSessionHelp') }}
+                </p>
+              </div>
+              <Button type="button" :disabled="submittingLogin" @click="submitLoginFields">
+                {{ $t('admin.kieapi.submitLogin') }}
+              </Button>
+            </div>
+            <template v-else>
+              <img
+                v-if="qrImage"
+                :src="qrImage"
+                :alt="$t('admin.kieapi.qrAlt')"
+                class="mx-auto h-56 w-56 rounded-md border bg-white p-2"
+              />
+              <p v-if="pairingAccount.login?.code" class="font-mono text-3xl tracking-widest">
+                {{ pairingAccount.login.code }}
+              </p>
+              <p class="text-sm text-muted-foreground">{{ $t('admin.kieapi.pairingHelp') }}</p>
+            </template>
           </div>
 
           <DialogFooter>
@@ -297,6 +352,7 @@ import { Button } from '@shared-ui/components/ui/button'
 import { Badge } from '@shared-ui/components/ui/badge'
 import { Input } from '@shared-ui/components/ui/input'
 import { Label } from '@shared-ui/components/ui/label'
+import { Textarea } from '@shared-ui/components/ui/textarea'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -343,10 +399,12 @@ const savingSettings = ref(false)
 const registering = ref(false)
 const syncing = ref(false)
 const creating = ref(false)
+const submittingLogin = ref(false)
 const connectOpen = ref(false)
 const deleteOpen = ref(false)
 const accounts = ref([])
 const pairingAccount = ref(null)
+const loginInputs = reactive({})
 const pendingDelete = ref(null)
 const qrImage = ref('')
 const settingsOpen = ref(false)
@@ -367,7 +425,13 @@ const form = reactive({
   name: '',
   login: 'qr',
   phone_number: '',
+  session: '',
   proxy: { protocol: 'socks5', host: '', port: 1080, username: '', password: '' }
+})
+
+const loginInputFields = computed(() => {
+  if (pairingAccount.value?.login?.type !== 'input') return []
+  return pairingAccount.value.login.fields || []
 })
 
 const toastError = (error) => {
@@ -378,10 +442,42 @@ const toastError = (error) => {
 }
 
 const statusLabel = (account) => {
-  if (account.status === 'pending' && (account.login?.qr || account.login?.code)) {
+  if (account.status === 'pending' && account.login) {
     return t('admin.kieapi.status.pairing')
   }
   return t(`admin.kieapi.status.${account.status}`, account.status)
+}
+
+const loginMethodLabel = (account) => {
+  const labels = {
+    qr: t('admin.kieapi.loginQr'),
+    phone: t('admin.kieapi.loginPhone'),
+    protocol: t('admin.kieapi.loginProtocol')
+  }
+  return labels[account.login_method] || '—'
+}
+
+const loginFieldId = (field) => `kieapi-login-${field.id}`
+
+const loginFieldLabel = (field) => {
+  if (field.id === 'session') return t('admin.kieapi.protocolSession')
+  return field.name || field.id
+}
+
+const clearLoginInputs = () => {
+  for (const id of Object.keys(loginInputs)) delete loginInputs[id]
+}
+
+const setPairingAccount = (account) => {
+  pairingAccount.value = account
+  const fields = account?.login?.fields || []
+  const ids = new Set(fields.map((field) => field.id))
+  for (const id of Object.keys(loginInputs)) {
+    if (!ids.has(id)) delete loginInputs[id]
+  }
+  for (const id of ids) {
+    if (!(id in loginInputs)) loginInputs[id] = ''
+  }
 }
 
 const statusVariant = (status) => {
@@ -455,11 +551,13 @@ const resetForm = () => {
   form.name = ''
   form.login = 'qr'
   form.phone_number = ''
+  form.session = ''
   form.proxy = { protocol: 'socks5', host: '', port: 1080, username: '', password: '' }
 }
 
 const openConnect = () => {
   pairingAccount.value = null
+  clearLoginInputs()
   qrImage.value = ''
   resetForm()
   connectOpen.value = true
@@ -467,12 +565,16 @@ const openConnect = () => {
 
 const closeConnect = () => {
   connectOpen.value = false
+  clearLoginInputs()
   stopPolling()
 }
 
 const onConnectOpen = (open) => {
   connectOpen.value = open
-  if (!open) stopPolling()
+  if (!open) {
+    clearLoginInputs()
+    stopPolling()
+  }
 }
 
 const renderQR = async (payload) => {
@@ -488,7 +590,7 @@ const startPolling = (channelId) => {
   pollTimer = setInterval(async () => {
     try {
       const resp = await api.getKieAPIAccount(channelId)
-      pairingAccount.value = resp.data.data
+      setPairingAccount(resp.data.data)
       await renderQR(pairingAccount.value?.login?.qr)
       if (pairingAccount.value?.status === 'connected') {
         stopPolling()
@@ -509,15 +611,24 @@ const stopPolling = () => {
 }
 
 const createAccount = async () => {
+  if (form.login === 'protocol' && !form.session.trim()) {
+    emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
+      variant: 'destructive',
+      description: t('admin.kieapi.loginFieldRequired', { field: t('admin.kieapi.protocolSession') })
+    })
+    return
+  }
   creating.value = true
   try {
     const resp = await api.createKieAPIAccount({
       name: form.name,
       login: form.login,
       phone_number: form.phone_number,
+      session: form.login === 'protocol' ? form.session.trim() : '',
       proxy: { ...form.proxy, port: Number(form.proxy.port) }
     })
-    pairingAccount.value = resp.data.data
+    form.session = ''
+    setPairingAccount(resp.data.data)
     await renderQR(pairingAccount.value?.login?.qr)
     startPolling(pairingAccount.value.channel_id)
     await loadAccounts()
@@ -530,9 +641,10 @@ const createAccount = async () => {
 
 const openPairing = async (account) => {
   connectOpen.value = true
+  clearLoginInputs()
   try {
     const resp = await api.getKieAPIAccount(account.channel_id)
-    pairingAccount.value = resp.data.data
+    setPairingAccount(resp.data.data)
     await renderQR(pairingAccount.value?.login?.qr)
     startPolling(account.channel_id)
   } catch (error) {
@@ -542,14 +654,51 @@ const openPairing = async (account) => {
 
 const relogin = async (account) => {
   try {
-    const resp = await api.reloginKieAPIAccount(account.channel_id, { login: account.login_method || 'qr' })
-    pairingAccount.value = resp.data.data
+    clearLoginInputs()
+    const resp = await api.reloginKieAPIAccount(account.channel_id, account.login_method ? { login: account.login_method } : {})
+    setPairingAccount(resp.data.data)
     connectOpen.value = true
     await renderQR(pairingAccount.value?.login?.qr)
     startPolling(account.channel_id)
     await loadAccounts()
   } catch (error) {
     toastError(error)
+  }
+}
+
+const submitLoginFields = async () => {
+  if (!pairingAccount.value) return
+  const fields = {}
+  for (const field of loginInputFields.value) {
+    const value = String(loginInputs[field.id] ?? '').trim()
+    if (!value) {
+      emitter.emit(EMITTER_EVENTS.SHOW_TOAST, {
+        variant: 'destructive',
+        description: t('admin.kieapi.loginFieldRequired', { field: loginFieldLabel(field) })
+      })
+      return
+    }
+    fields[field.id] = value
+  }
+  if (!Object.keys(fields).length) return
+  const channelId = pairingAccount.value.channel_id
+  submittingLogin.value = true
+  stopPolling()
+  try {
+    const resp = await api.submitKieAPILogin(channelId, { fields })
+    setPairingAccount(resp.data.data)
+    await renderQR(pairingAccount.value?.login?.qr)
+    if (pairingAccount.value?.status === 'connected') {
+      await loadAccounts()
+      emitter.emit(EMITTER_EVENTS.SHOW_TOAST, { description: t('admin.kieapi.connected') })
+    } else {
+      startPolling(channelId)
+    }
+  } catch (error) {
+    toastError(error)
+    startPolling(channelId)
+  } finally {
+    submittingLogin.value = false
   }
 }
 

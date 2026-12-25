@@ -38,6 +38,7 @@ type kieapiCreateAccountRequest struct {
 	Name        string `json:"name"`
 	Login       string `json:"login"`
 	PhoneNumber string `json:"phone_number"`
+	Session     string `json:"session"`
 	Proxy       struct {
 		Protocol string `json:"protocol"`
 		Host     string `json:"host"`
@@ -50,6 +51,15 @@ type kieapiCreateAccountRequest struct {
 type kieapiReloginRequest struct {
 	Login       string `json:"login"`
 	PhoneNumber string `json:"phone_number"`
+	Session     string `json:"session"`
+}
+
+type kieapiSubmitLoginRequest struct {
+	Fields map[string]string `json:"fields"`
+}
+
+func isKieAPILoginMethod(login string) bool {
+	return login == kieapi.LoginQR || login == kieapi.LoginPhone || login == kieapi.LoginProtocol
 }
 
 func (app *App) KieAPIConfig() (kieapi.Config, error) {
@@ -220,11 +230,14 @@ func handleCreateKieAPIAccount(r *fastglue.Request) error {
 	if login == "" {
 		login = kieapi.LoginQR
 	}
-	if login != kieapi.LoginQR && login != kieapi.LoginPhone {
+	if !isKieAPILoginMethod(login) {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.loginMethod"), nil, envelope.InputError)
 	}
 	if login == kieapi.LoginPhone && strings.TrimSpace(req.PhoneNumber) == "" {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.phoneRequired"), nil, envelope.InputError)
+	}
+	if login == kieapi.LoginProtocol && strings.TrimSpace(req.Session) == "" {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.sessionRequired"), nil, envelope.InputError)
 	}
 	if err := validateKieAPIProxy(app, req.Proxy.Protocol, req.Proxy.Host, req.Proxy.Port); err != nil {
 		return sendErrorEnvelope(r, err)
@@ -250,6 +263,9 @@ func handleCreateKieAPIAccount(r *fastglue.Request) error {
 	}
 	if login == kieapi.LoginPhone {
 		create.Fields = map[string]string{"phone_number": strings.TrimSpace(req.PhoneNumber)}
+	}
+	if login == kieapi.LoginProtocol {
+		create.Fields = map[string]string{"session": strings.TrimSpace(req.Session)}
 	}
 
 	ctx, cancel := context.WithTimeout(r.RequestCtx, 30*time.Second)
@@ -306,10 +322,7 @@ func handleReloginKieAPIAccount(r *fastglue.Request) error {
 	if login == "" {
 		login = acc.LoginMethod
 	}
-	if login == "" {
-		login = kieapi.LoginQR
-	}
-	if login != kieapi.LoginQR && login != kieapi.LoginPhone {
+	if login != "" && !isKieAPILoginMethod(login) {
 		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.loginMethod"), nil, envelope.InputError)
 	}
 	cfg, err := app.KieAPIConfig()
@@ -327,6 +340,11 @@ func handleReloginKieAPIAccount(r *fastglue.Request) error {
 		}
 		relogin.Fields = map[string]string{"phone_number": phone}
 	}
+	if login == kieapi.LoginProtocol {
+		if session := strings.TrimSpace(req.Session); session != "" {
+			relogin.Fields = map[string]string{"session": session}
+		}
+	}
 	ctx, cancel := context.WithTimeout(r.RequestCtx, 30*time.Second)
 	defer cancel()
 	ch, err := app.kieapiClient.Relogin(ctx, cfg, channelID, relogin)
@@ -334,12 +352,74 @@ func handleReloginKieAPIAccount(r *fastglue.Request) error {
 		return r.SendErrorEnvelope(fasthttp.StatusBadGateway, err.Error(), nil, envelope.GeneralError)
 	}
 	updated := mergeAccountChannel(acc, ch)
-	updated.LoginMethod = login
+	if login != "" {
+		updated.LoginMethod = login
+	}
 	saved, err := app.kieapiStore.Upsert(updated)
 	if err != nil {
 		return sendErrorEnvelope(r, envelope.NewError(envelope.GeneralError, app.i18n.T("globals.messages.somethingWentWrong"), nil))
 	}
 	saved.Login = ch.Login
+	return r.SendEnvelope(saved)
+}
+
+func handleSubmitKieAPIAccountLogin(r *fastglue.Request) error {
+	app := r.Context.(*App)
+	channelID := r.RequestCtx.UserValue("channel_id").(string)
+	var req kieapiSubmitLoginRequest
+	if err := r.Decode(&req, "json"); err != nil {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("globals.messages.badRequest"), nil, envelope.InputError)
+	}
+	fields := make(map[string]string, len(req.Fields))
+	for id, value := range req.Fields {
+		id = strings.TrimSpace(id)
+		if id == "" || strings.TrimSpace(value) == "" {
+			return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.loginFieldsRequired"), nil, envelope.InputError)
+		}
+		if id == "session" {
+			value = strings.TrimSpace(value)
+		}
+		fields[id] = value
+	}
+	if len(fields) == 0 {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.loginFieldsRequired"), nil, envelope.InputError)
+	}
+	acc, err := app.kieapiStore.GetByChannelID(channelID)
+	if err != nil {
+		return r.SendErrorEnvelope(fasthttp.StatusNotFound, app.i18n.T("admin.kieapi.error.accountNotFound"), nil, envelope.NotFoundError)
+	}
+	cfg, err := app.KieAPIConfig()
+	if err != nil {
+		return sendErrorEnvelope(r, err)
+	}
+	if !cfg.Ready() {
+		return r.SendErrorEnvelope(fasthttp.StatusBadRequest, app.i18n.T("admin.kieapi.error.notConfigured"), nil, envelope.InputError)
+	}
+	ctx, cancel := context.WithTimeout(r.RequestCtx, 30*time.Second)
+	defer cancel()
+	ch, err := app.kieapiClient.SubmitLogin(ctx, cfg, channelID, fields)
+	if err != nil {
+		return r.SendErrorEnvelope(fasthttp.StatusBadGateway, err.Error(), nil, envelope.GeneralError)
+	}
+	updated := mergeAccountChannel(acc, ch)
+	if updated.LoginMethod == "" {
+		if _, ok := fields["session"]; ok {
+			updated.LoginMethod = kieapi.LoginProtocol
+		} else {
+			updated.LoginMethod = inferKieAPILoginMethod(ch.Login)
+		}
+	}
+	saved, err := app.kieapiStore.Upsert(updated)
+	if err != nil {
+		return sendErrorEnvelope(r, envelope.NewError(envelope.GeneralError, app.i18n.T("globals.messages.somethingWentWrong"), nil))
+	}
+	saved.Login = ch.Login
+	if ch.Status == kieapi.StatusConnected {
+		if linked, err := ensureKieAPIInbox(app, saved, ch); err == nil {
+			linked.Login = ch.Login
+			saved = linked
+		}
+	}
 	return r.SendEnvelope(saved)
 }
 
@@ -410,6 +490,9 @@ func syncKieAPIAccounts(app *App) ([]kieapi.Account, error) {
 			}
 			acc.LoginMethod = existing.LoginMethod
 		}
+		if acc.LoginMethod == "" {
+			acc.LoginMethod = inferKieAPILoginMethod(ch.Login)
+		}
 		saved, err := app.kieapiStore.Upsert(acc)
 		if err != nil {
 			return nil, err
@@ -475,8 +558,32 @@ func mergeAccountChannel(acc kieapi.Account, ch kieapi.Channel) kieapi.Account {
 		fresh.PhoneNumber = acc.PhoneNumber
 		fresh.AccountID = acc.AccountID
 	}
+	if fresh.LoginMethod == "" {
+		fresh.LoginMethod = inferKieAPILoginMethod(ch.Login)
+	}
 	fresh.Login = ch.Login
 	return fresh
+}
+
+func inferKieAPILoginMethod(login *kieapi.Login) string {
+	if login == nil {
+		return ""
+	}
+	if login.Type == kieapi.LoginQR {
+		return kieapi.LoginQR
+	}
+	if login.Type != "input" {
+		return ""
+	}
+	for _, field := range login.Fields {
+		switch field.ID {
+		case "session":
+			return kieapi.LoginProtocol
+		case "phone_number":
+			return kieapi.LoginPhone
+		}
+	}
+	return ""
 }
 
 func ensureKieAPIInbox(app *App, acc kieapi.Account, ch kieapi.Channel) (kieapi.Account, error) {

@@ -20,6 +20,8 @@ func testLogger() *logf.Logger {
 func TestClientCalls(t *testing.T) {
 	var gotAuth, gotIdem, gotPath, gotMethod string
 	var createBody CreateChannelRequest
+	var loginBody SubmitLoginRequest
+	var reloginBody ReloginRequest
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotAuth = r.Header.Get("Authorization")
 		gotIdem = r.Header.Get("Idempotency-Key")
@@ -35,6 +37,12 @@ func TestClientCalls(t *testing.T) {
 			_ = json.NewDecoder(r.Body).Decode(&createBody)
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(Channel{ID: "ch_new", Status: StatusPending, Login: &Login{Type: LoginQR}})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/login"):
+			_ = json.NewDecoder(r.Body).Decode(&loginBody)
+			_ = json.NewEncoder(w).Encode(Channel{ID: "ch_1", Status: StatusPending, Login: &Login{Type: "waiting"}})
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/relogin"):
+			_ = json.NewDecoder(r.Body).Decode(&reloginBody)
+			_ = json.NewEncoder(w).Encode(Channel{ID: "ch_1", Status: StatusPending, Login: &Login{Type: "waiting"}})
 		case r.Method == http.MethodGet && strings.HasPrefix(r.URL.Path, "/v1/social/channels/"):
 			_ = json.NewEncoder(w).Encode(Channel{ID: "ch_1", Status: StatusPending, Login: &Login{Type: LoginQR, QR: strPtr("qr-payload")}})
 		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/messages"):
@@ -80,8 +88,32 @@ func TestClientCalls(t *testing.T) {
 		t.Fatalf("create headers/body: idem=%s login=%s", gotIdem, createBody.Login)
 	}
 
-	if _, err := client.CreateChannel(ctx, cfg, CreateChannelRequest{Platform: PlatformWhatsApp, Login: "protocol"}, "x"); err == nil {
-		t.Fatal("protocol login must be rejected")
+	session := "15551234567,noise-pub,noise-priv,identity-pub,identity-priv,identity-id"
+	protocolChannel, err := client.CreateChannel(ctx, cfg, CreateChannelRequest{
+		Platform: PlatformWhatsApp,
+		Login:    LoginProtocol,
+		Fields:   map[string]string{"session": session},
+		Proxy:    Proxy{Protocol: "http", Host: "proxy.example", Port: 8080},
+	}, "create-protocol")
+	if err != nil || protocolChannel.ID != "ch_new" {
+		t.Fatalf("create protocol channel: %v %+v", err, protocolChannel)
+	}
+	if createBody.Login != LoginProtocol || createBody.Fields["session"] != session {
+		t.Fatalf("protocol create body: %+v", createBody)
+	}
+
+	if _, err := client.SubmitLogin(ctx, cfg, "ch_1", map[string]string{"session": session}); err != nil {
+		t.Fatalf("submit protocol login: %v", err)
+	}
+	if loginBody.Fields["session"] != session || gotPath != "/v1/social/channels/ch_1/login" {
+		t.Fatalf("protocol login submission: path=%s body=%+v", gotPath, loginBody)
+	}
+
+	if _, err := client.Relogin(ctx, cfg, "ch_1", ReloginRequest{Login: LoginProtocol}); err != nil {
+		t.Fatalf("protocol relogin: %v", err)
+	}
+	if reloginBody.Login != LoginProtocol || len(reloginBody.Fields) != 0 {
+		t.Fatalf("protocol relogin body: %+v", reloginBody)
 	}
 
 	got, err := client.GetChannel(ctx, cfg, "ch_1")
@@ -140,14 +172,6 @@ func TestMaskPhoneAndNormalize(t *testing.T) {
 }
 
 func strPtr(s string) *string { return &s }
-
-func TestRejectProtocolOnRelogin(t *testing.T) {
-	client := New(testLogger())
-	_, err := client.Relogin(context.Background(), Config{BaseURL: "http://example", APIKey: "k"}, "ch", ReloginRequest{Login: "protocol"})
-	if err == nil {
-		t.Fatal("expected protocol relogin to fail")
-	}
-}
 
 func TestUploadSendsFileField(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

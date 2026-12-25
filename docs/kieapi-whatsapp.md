@@ -25,11 +25,14 @@ docker exec -it libredesk_app ./libredesk --upgrade --yes --config /libredesk/co
 5. Connect a number:
    - **QR code**: scan `login.qr` from WhatsApp → Linked devices.
    - **Phone pairing code**: enter the international number, then type the returned `login.code` on the phone.
+   - **Protocol number (primary device)**: paste the six comma-separated session values in this order: phone number, noise public key, noise private key, identity public key, identity private key and identity ID. LibreDesk sends the value as `fields.session` to `POST /v1/social/channels`.
    - Each number needs its own proxy (`socks5` or `http`, host, port, optional username and password).
 6. When the channel status becomes `connected`, LibreDesk creates or links the matching inbox automatically.
 7. Use **Sync from KieAPI** to import channels that were already connected on the Team account.
 
 Agents reply from the shared inbox with normal text and media. There is no template-only composer lock.
+
+When KieAPI returns a `login.type` of `input`, the connection dialog asks for the fields listed in `login.fields` and submits them to `POST /v1/social/channels/{channel_id}/login`. This also lets a protocol login ask for its session again after KieAPI has removed an expired or rejected one.
 
 ## Behaviour notes
 
@@ -38,7 +41,8 @@ Agents reply from the shared inbox with normal text and media. There is no templ
 - Attachments are downloaded with `GET /v1/social/attachments/{attachment_id}` and stored as LibreDesk media.
 - 1:1 chats become contacts keyed by phone digits. Group messages are ingested into a conversation keyed by the group ID (`grp_…`); replies go back to that group.
 - Phone numbers are masked in the account list. Proxy passwords, API keys, and webhook secrets are never shown again after save.
-- Only `qr` and `phone` pairing are supported.
+- The protocol session is sensitive. LibreDesk sends it to KieAPI but never stores it in the database, logs, or API responses. KieAPI encrypts the session and reuses it when an account is reconnected with `login: "protocol"` and no new session. When a reconnect needs another session, the dialog calls the login step endpoint with the new value.
+- Accounts store their login method (`qr`, `phone`, or `protocol`) so reconnect uses the same method. For an account imported without a known method, reconnect omits `login` and KieAPI reuses the method from its last login.
 
 ## Required KieAPI permissions
 

@@ -422,6 +422,7 @@ func initHandlers(g *fastglue.Fastglue, hub *ws.Hub) {
 	g.POST("/api/v1/kieapi/accounts", perm(handleCreateKieAPIAccount, "inboxes:manage"))
 	g.POST("/api/v1/kieapi/accounts/sync", perm(handleSyncKieAPIAccounts, "inboxes:manage"))
 	g.GET("/api/v1/kieapi/accounts/{channel_id}", perm(handleGetKieAPIAccount, "inboxes:manage"))
+	g.POST("/api/v1/kieapi/accounts/{channel_id}/login", perm(handleSubmitKieAPIAccountLogin, "inboxes:manage"))
 	g.POST("/api/v1/kieapi/accounts/{channel_id}/relogin", perm(handleReloginKieAPIAccount, "inboxes:manage"))
 	g.DELETE("/api/v1/kieapi/accounts/{channel_id}", perm(handleDeleteKieAPIAccount, "inboxes:manage"))
 

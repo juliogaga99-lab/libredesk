@@ -471,6 +471,8 @@ const getKieAPIAccounts = () => http.get('/api/v1/kieapi/accounts')
 const createKieAPIAccount = (data) => http.post('/api/v1/kieapi/accounts', data)
 const syncKieAPIAccounts = () => http.post('/api/v1/kieapi/accounts/sync', {})
 const getKieAPIAccount = (channelId) => http.get(`/api/v1/kieapi/accounts/${channelId}`)
+const submitKieAPILogin = (channelId, data) =>
+  http.post(`/api/v1/kieapi/accounts/${channelId}/login`, data || {})
 const reloginKieAPIAccount = (channelId, data) =>
   http.post(`/api/v1/kieapi/accounts/${channelId}/relogin`, data || {})
 const deleteKieAPIAccount = (channelId) => http.delete(`/api/v1/kieapi/accounts/${channelId}`)
@@ -811,6 +813,7 @@ export default {
   createKieAPIAccount,
   syncKieAPIAccounts,
   getKieAPIAccount,
+  submitKieAPILogin,
   reloginKieAPIAccount,
   deleteKieAPIAccount,
   createTeam,

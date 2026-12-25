@@ -234,6 +234,184 @@ func TestKieAPISettingsNeverEchoSecrets(t *testing.T) {
 	}
 }
 
+func newKieAPIRequestForTest(app *App, payload any, channelID string) *fastglue.Request {
+	ctx := &fasthttp.RequestCtx{}
+	ctx.Init(&fasthttp.Request{}, nil, nil)
+	ctx.Request.Header.SetMethod(http.MethodPost)
+	ctx.Request.Header.SetContentType("application/json")
+	if payload != nil {
+		raw, _ := json.Marshal(payload)
+		ctx.Request.SetBody(raw)
+	}
+	if channelID != "" {
+		ctx.SetUserValue("channel_id", channelID)
+	}
+	return &fastglue.Request{RequestCtx: ctx, Context: app}
+}
+
+func TestKieAPIProtocolCreate(t *testing.T) {
+	bodies := make(chan kieapi.CreateChannelRequest, 1)
+	app, db := newKieAPIApp(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodPost || r.URL.Path != "/v1/social/channels" {
+			http.NotFound(w, r)
+			return
+		}
+		var body kieapi.CreateChannelRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Errorf("decode create body: %v", err)
+		}
+		bodies <- body
+		w.WriteHeader(http.StatusCreated)
+		_ = json.NewEncoder(w).Encode(kieapi.Channel{
+			ID: "ch_protocol", Platform: kieapi.PlatformWhatsApp,
+			Status: kieapi.StatusPending, Login: &kieapi.Login{Type: "waiting"},
+		})
+	})
+	session := "15551234567,noise-pub,noise-priv,identity-pub,identity-priv,identity-id"
+	req := newKieAPIRequestForTest(app, map[string]any{
+		"name":    "Protocol line",
+		"login":   kieapi.LoginProtocol,
+		"session": session,
+		"proxy": map[string]any{
+			"protocol": "http", "host": "proxy.example", "port": 8080,
+		},
+	}, "")
+	if err := handleCreateKieAPIAccount(req); err != nil {
+		t.Fatal(err)
+	}
+	if status := req.RequestCtx.Response.StatusCode(); status != fasthttp.StatusOK {
+		t.Fatalf("create protocol account: status %d: %s", status, req.RequestCtx.Response.Body())
+	}
+	body := <-bodies
+	if body.Login != kieapi.LoginProtocol || body.Fields["session"] != session {
+		t.Fatalf("create request did not send protocol session: %+v", body)
+	}
+	var method string
+	if err := db.Get(&method, `SELECT login_method FROM kieapi_whatsapp_accounts WHERE channel_id = 'ch_protocol'`); err != nil {
+		t.Fatal(err)
+	}
+	if method != kieapi.LoginProtocol {
+		t.Fatalf("login_method = %q, want protocol", method)
+	}
+}
+
+func TestKieAPIProtocolRequiresSession(t *testing.T) {
+	called := make(chan struct{}, 1)
+	app, _ := newKieAPIApp(t, func(w http.ResponseWriter, r *http.Request) {
+		called <- struct{}{}
+		http.Error(w, "unexpected upstream call", http.StatusInternalServerError)
+	})
+	req := newKieAPIRequestForTest(app, map[string]any{
+		"login": "protocol",
+		"proxy": map[string]any{"protocol": "http", "host": "proxy.example", "port": 8080},
+	}, "")
+	_ = handleCreateKieAPIAccount(req)
+	if status := req.RequestCtx.Response.StatusCode(); status != fasthttp.StatusBadRequest {
+		t.Fatalf("expected 400 without a session, got %d: %s", status, req.RequestCtx.Response.Body())
+	}
+	select {
+	case <-called:
+		t.Fatal("expected no upstream call")
+	default:
+	}
+}
+
+func TestKieAPIProtocolReloginAndLoginStep(t *testing.T) {
+	relogins := make(chan kieapi.ReloginRequest, 3)
+	logins := make(chan kieapi.SubmitLoginRequest, 2)
+	app, db := newKieAPIApp(t, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/relogin"):
+			var body kieapi.ReloginRequest
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode relogin body: %v", err)
+			}
+			relogins <- body
+			_ = json.NewEncoder(w).Encode(kieapi.Channel{
+				ID: "ch_proto", Platform: kieapi.PlatformWhatsApp, Status: kieapi.StatusPending,
+				Login: &kieapi.Login{Type: "input", Fields: []kieapi.LoginField{{
+					ID: "session", Name: "Primary device session", Type: "password",
+				}}},
+			})
+		case strings.HasSuffix(r.URL.Path, "/login"):
+			var body kieapi.SubmitLoginRequest
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				t.Errorf("decode login body: %v", err)
+			}
+			logins <- body
+			_ = json.NewEncoder(w).Encode(kieapi.Channel{
+				ID: "ch_proto", Platform: kieapi.PlatformWhatsApp, Status: kieapi.StatusConnected,
+				Login: nil,
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	if _, err := app.kieapiStore.Upsert(kieapi.Account{
+		ChannelID: "ch_proto", Name: "Protocol line", Status: kieapi.StatusLoginRequired,
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// A channel synced from KieAPI has no local login_method. Omitting login lets
+	// KieAPI reuse the method it used last, then the input step teaches us it.
+	req := newKieAPIRequestForTest(app, map[string]any{}, "ch_proto")
+	if err := handleReloginKieAPIAccount(req); err != nil {
+		t.Fatal(err)
+	}
+	if status := req.RequestCtx.Response.StatusCode(); status != fasthttp.StatusOK {
+		t.Fatalf("relogin: status %d: %s", status, req.RequestCtx.Response.Body())
+	}
+	if body := <-relogins; body.Login != "" || len(body.Fields) != 0 {
+		t.Fatalf("unknown login method should be omitted, got %+v", body)
+	}
+	var method string
+	if err := db.Get(&method, `SELECT login_method FROM kieapi_whatsapp_accounts WHERE channel_id = 'ch_proto'`); err != nil {
+		t.Fatal(err)
+	}
+	if method != kieapi.LoginProtocol {
+		t.Fatalf("login_method = %q, want protocol from the input step", method)
+	}
+
+	session := "15551234567,noise-pub,noise-priv,identity-pub,identity-priv,identity-id"
+	req = newKieAPIRequestForTest(app, map[string]any{
+		"fields": map[string]string{"session": session},
+	}, "ch_proto")
+	if err := handleSubmitKieAPIAccountLogin(req); err != nil {
+		t.Fatal(err)
+	}
+	if status := req.RequestCtx.Response.StatusCode(); status != fasthttp.StatusOK {
+		t.Fatalf("submit login: status %d: %s", status, req.RequestCtx.Response.Body())
+	}
+	if body := <-logins; body.Fields["session"] != session {
+		t.Fatalf("submit login did not send the session: %+v", body)
+	}
+
+	// Reconnect now uses the stored protocol method and reuses KieAPI's saved
+	// encrypted session by omitting fields.
+	req = newKieAPIRequestForTest(app, map[string]any{}, "ch_proto")
+	if err := handleReloginKieAPIAccount(req); err != nil {
+		t.Fatal(err)
+	}
+	if status := req.RequestCtx.Response.StatusCode(); status != fasthttp.StatusOK {
+		t.Fatalf("protocol relogin: status %d: %s", status, req.RequestCtx.Response.Body())
+	}
+	if body := <-relogins; body.Login != kieapi.LoginProtocol || len(body.Fields) != 0 {
+		t.Fatalf("protocol relogin should reuse the saved session, got %+v", body)
+	}
+
+	// A reconnect may also replace the saved session with a new value.
+	req = newKieAPIRequestForTest(app, map[string]any{
+		"login": "protocol", "session": session,
+	}, "ch_proto")
+	if err := handleReloginKieAPIAccount(req); err != nil {
+		t.Fatal(err)
+	}
+	if body := <-relogins; body.Login != kieapi.LoginProtocol || body.Fields["session"] != session {
+		t.Fatalf("protocol relogin did not carry the new session: %+v", body)
+	}
+}
+
 func postKieAPIWebhook(app *App, body []byte, eventID, signature string) error {
 	ctx := &fasthttp.RequestCtx{}
 	ctx.Request.Header.SetMethod(http.MethodPost)

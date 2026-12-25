@@ -66,9 +66,6 @@ func (c *Client) ListWhatsAppChannels(ctx context.Context, cfg Config) ([]Channe
 }
 
 func (c *Client) CreateChannel(ctx context.Context, cfg Config, req CreateChannelRequest, idempotencyKey string) (Channel, error) {
-	if err := rejectProtocolLogin(req.Login); err != nil {
-		return Channel{}, err
-	}
 	var ch Channel
 	err := c.doJSON(ctx, cfg, http.MethodPost, "/v1/social/channels", idempotencyKey, req, &ch)
 	return ch, err
@@ -81,11 +78,14 @@ func (c *Client) GetChannel(ctx context.Context, cfg Config, channelID string) (
 }
 
 func (c *Client) Relogin(ctx context.Context, cfg Config, channelID string, req ReloginRequest) (Channel, error) {
-	if err := rejectProtocolLogin(req.Login); err != nil {
-		return Channel{}, err
-	}
 	var ch Channel
 	err := c.doJSON(ctx, cfg, http.MethodPost, "/v1/social/channels/"+url.PathEscape(channelID)+"/relogin", "", req, &ch)
+	return ch, err
+}
+
+func (c *Client) SubmitLogin(ctx context.Context, cfg Config, channelID string, fields map[string]string) (Channel, error) {
+	var ch Channel
+	err := c.doJSON(ctx, cfg, http.MethodPost, "/v1/social/channels/"+url.PathEscape(channelID)+"/login", "", SubmitLoginRequest{Fields: fields}, &ch)
 	return ch, err
 }
 
@@ -251,13 +251,6 @@ func parseAPIError(resp *http.Response) error {
 		msg = resp.Status
 	}
 	return &APIError{Status: resp.StatusCode, Code: code, Message: msg}
-}
-
-func rejectProtocolLogin(login string) error {
-	if strings.EqualFold(strings.TrimSpace(login), "protocol") {
-		return &APIError{Status: 400, Code: "validation_error", Message: "protocol login is not supported"}
-	}
-	return nil
 }
 
 func filenameFromDisposition(v string) string {

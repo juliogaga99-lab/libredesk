@@ -5,8 +5,9 @@ import "time"
 const (
 	PlatformWhatsApp = "whatsapp"
 
-	LoginQR    = "qr"
-	LoginPhone = "phone"
+	LoginQR       = "qr"
+	LoginPhone    = "phone"
+	LoginProtocol = "protocol"
 
 	StatusPending       = "pending"
 	StatusConnected     = "connected"
@@ -92,6 +93,10 @@ type ReloginRequest struct {
 	Login  string            `json:"login,omitempty"`
 	Fields map[string]string `json:"fields,omitempty"`
 	Proxy  *Proxy            `json:"proxy,omitempty"`
+}
+
+type SubmitLoginRequest struct {
+	Fields map[string]string `json:"fields"`
 }
 
 type Attachment struct {
